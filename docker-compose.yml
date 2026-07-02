@@ -1,0 +1,110 @@
+version: '3.8'
+
+services:
+
+  wireguard:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: ibs-wireguard
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Indian/Mauritius
+      - SERVERURL=${WIREGUARD_SERVER_PUBLIC_IP:-102.219.208.161}
+      - SERVERPORT=51820
+      - PEERS=mikrotik1,mikrotik2,mikrotik3
+      - PEERDNS=auto
+      - INTERNAL_SUBNET=10.8.0.0
+    volumes:
+      - ./wireguard/config:/config
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - "51820:51820/udp"
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    restart: unless-stopped
+
+  ibs-api:
+    build: .
+    container_name: ibs-api
+    network_mode: "host"
+    environment:
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-dev}
+      - SERVER_PORT=${SERVER_PORT:-8381}
+      - SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL:-jdbc:postgresql://localhost:5432/ibsdb}
+      - SPRING_DATASOURCE_USERNAME=${DB_USERNAME:-ibsuser}
+      - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:-ibspass}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRATION_MS=${JWT_EXPIRATION_MS:-60000}
+      - ENCRYPTION_SECRET_KEY=${ENCRYPTION_SECRET_KEY}
+      - MPESA_CONSUMER_KEY=${MPESA_CONSUMER_KEY}
+      - MPESA_CONSUMER_SECRET=${MPESA_CONSUMER_SECRET}
+      - MPESA_SHORTCODE=${MPESA_SHORTCODE:-174379}
+      - MPESA_PASSKEY=${MPESA_PASSKEY}
+      - MPESA_AUTH_URL=${MPESA_AUTH_URL}
+      - MPESA_STK_PUSH_URL=${MPESA_STK_PUSH_URL}
+      - MPESA_CALLBACK_URL=${MPESA_CALLBACK_URL}
+      - WIREGUARD_SERVER_IP=${WIREGUARD_SERVER_IP}
+      - WIREGUARD_MOCK=${WIREGUARD_MOCK:-true}
+      - WIREGUARD_CONFIG_PATH=${WIREGUARD_CONFIG_PATH:-/tmp/wg0.conf}
+      - WIREGUARD_SERVER_PUBLIC_KEY=${WIREGUARD_SERVER_PUBLIC_KEY}
+      - WIREGUARD_SERVER_ENDPOINT=${WIREGUARD_SERVER_ENDPOINT}
+      - WIREGUARD_TUNNEL_BASE_IP=${WIREGUARD_TUNNEL_BASE_IP:-10.8.0.0/24}
+      - MIKROTIK_ENCRYPTION_KEY=${MIKROTIK_ENCRYPTION_KEY}
+      - MIKROTIK_CONNECTION_TIMEOUT=${MIKROTIK_CONNECTION_TIMEOUT:-10000}
+    depends_on:
+      db:
+        condition: service_healthy
+      wireguard:
+        condition: service_started
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    container_name: ibs-postgres
+    environment:
+      - POSTGRES_DB=ibsdb
+      - POSTGRES_USER=${DB_USERNAME:-ibsuser}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-ibspass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ibsuser -d ibsdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  radius:
+    image: freeradius/freeradius-server:latest
+    container_name: ibs-radius
+    ports:
+      - "1812:1812/udp"
+      - "1813:1813/udp"
+    volumes:
+      - ./radius:/etc/freeradius/3.0
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    container_name: ibs-nginx
+    ports:
+      - "30:30"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - ibs-api
+    restart: unless-stopped
+
+networks:
+  default:
+
+volumes:
+  postgres_data:
