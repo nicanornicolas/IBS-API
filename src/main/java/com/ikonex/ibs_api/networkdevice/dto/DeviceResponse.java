@@ -1,0 +1,58 @@
+package com.ikonex.ibs_api.networkdevice.dto;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+public class DeviceResponse {
+
+    private UUID id;
+    private String name;
+    private String ipAddress;
+    private Integer port;
+    private String location;
+    private Boolean active;
+    private LocalDateTime createdAt;
+
+    private String deviceType;
+    private String site;
+    private String region;
+    private Boolean online;
+    private String cpuLoad;
+    private String uptime;
+
+    public DeviceResponse(UUID id, String name, String ipAddress, Integer port,
+                          String location, Boolean active, LocalDateTime createdAt,
+                          String deviceType, String site, String region,
+                          Boolean online, String cpuLoad, String uptime) {
+
+        this.id = id;
+        this.name = name;
+        this.ipAddress = ipAddress;
+        this.port = port;
+        this.location = location;
+        this.active = active;
+        this.createdAt = createdAt;
+        this.deviceType = deviceType;
+        this.site = site;
+        this.region = region;
+        this.online = online;
+        this.cpuLoad = cpuLoad;
+        this.uptime = uptime;
+    }
+
+    
+    public UUID getId() { return id; }
+    public String getName() { return name; }
+    public String getIpAddress() { return ipAddress; }
+    public Integer getPort() { return port; }
+    public String getLocation() { return location; }
+    public Boolean getActive() { return active; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+
+    public String getDeviceType() { return deviceType; }
+    public String getSite() { return site; }
+    public String getRegion() { return region; }
+    public Boolean getOnline() { return online; }
+    public String getCpuLoad() { return cpuLoad; }
+    public String getUptime() { return uptime; }
+}
