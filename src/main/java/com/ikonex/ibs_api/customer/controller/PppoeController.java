@@ -27,6 +27,7 @@ import com.ikonex.ibs_api.customer.service.PppoeAccountService;
 import com.ikonex.ibs_api.customer.service.PppoePackageService;
 import com.ikonex.ibs_api.customer.service.RadiusService;
 import com.ikonex.ibs_api.customer.service.SubscriptionService;
+import com.ikonex.ibs_api.paymentintegration.dto.MpesaCallbackDto;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -138,9 +139,9 @@ public class PppoeController {
     @Tag(name = "PPPoE Payments")
     @Operation(summary = "Process M-Pesa payment callback", security = {})
     @PostMapping("/payments/callback")
-    public ResponseEntity<ApiResponse<Void>> mpesaCallback(@RequestParam String mpesaReceipt) {
-        paymentService.handleCallback(mpesaReceipt);
-        return ResponseFactory.success("Payment callback handled successfully", null);
+    public ResponseEntity<String> mpesaCallback(@RequestBody MpesaCallbackDto callbackDto) {
+        paymentService.handleMpesaCallback(callbackDto);
+        return ResponseEntity.ok("{\"ResultCode\":0, \"ResultDesc\":\"Accepted\"}");
     }
 
     // RADIUS
