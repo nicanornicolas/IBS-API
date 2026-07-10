@@ -9,4 +9,5 @@ import java.util.UUID;
 @Repository
 public interface PppoePaymentRepository extends JpaRepository<PppoePayment, UUID> {
     Optional<PppoePayment> findByMpesaReceipt(String mpesaReceipt);
+    Optional<PppoePayment> findByCheckoutRequestId(String checkoutRequestId);
 }
