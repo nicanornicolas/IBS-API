@@ -1,12 +1,12 @@
 package com.ikonex.ibs_api.networkdiscovery.service;
 
-import com.ikonex.ibs_api.networkdevice.client.MikrotikClient;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
 import com.ikonex.ibs_api.networkdevice.entity.NetworkDevice;
 import com.ikonex.ibs_api.networkdevice.repository.NetworkDeviceRepository;
 import com.ikonex.ibs_api.networkdiscovery.entity.NetworkRouter;
 import com.ikonex.ibs_api.networkdiscovery.notification.RouterNotificationService;
 import com.ikonex.ibs_api.networkdiscovery.repository.NetworkRouterRepository;
-import com.ikonex.ibs_api.networkdevice.util.AesEncryptionUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,8 +24,7 @@ public class RouterDiscoveryService {
     private final NetworkDeviceRepository networkDeviceRepository;
     private final NetworkRouterRepository networkRouterRepository;
     private final RouterNotificationService routerNotificationService;
-    private final AesEncryptionUtil aesEncryptionUtil;
-    private final MikrotikClient mikrotikClient;
+    private final MikrotikClientManager mikrotikClientManager;
 
     public void discoverRouters() {
 
@@ -39,13 +38,12 @@ public class RouterDiscoveryService {
 
                 log.info("Scanning MikroTik: {} ({})", mikrotik.getName(), mikrotik.getIpAddress());
 
-                String password = aesEncryptionUtil.decrypt(mikrotik.getPassword());
+                try (MikrotikConnection conn = mikrotikClientManager.openConnection(
+                        mikrotik.getIpAddress(), mikrotik.getPort(), mikrotik.getUsername(), mikrotik.getPassword())) {
 
-                mikrotikClient.connect(mikrotik.getIpAddress(),mikrotik.getPort(),mikrotik.getUsername(),password);
-
-                List<Map<String, String>> arpTable = mikrotikClient.executeCommand("/ip/arp/print");
-
-                processArpTable(arpTable, mikrotik.getId());
+                    List<Map<String, String>> arpTable = conn.executeCommand("/ip/arp/print");
+                    processArpTable(arpTable, mikrotik.getId());
+                }
 
                 mikrotik.setOnline(true);
                 mikrotik.setLastCheckedAt(LocalDateTime.now());
@@ -54,43 +52,28 @@ public class RouterDiscoveryService {
 
                 networkDeviceRepository.save(mikrotik);
 
-                log.info("Discovery successful for MikroTik: {}",mikrotik.getName());
+                log.info("Discovery successful for MikroTik: {}", mikrotik.getName());
 
-            } 
-            catch (Exception e) {
+            } catch (Exception e) {
 
                 String error = e.getMessage();
 
-                log.warn("Skipping MikroTik {} -> {}",mikrotik.getName(),error);
+                log.warn("Skipping MikroTik {} -> {}", mikrotik.getName(), error);
 
                 mikrotik.setOnline(false);
                 mikrotik.setLastCheckedAt(LocalDateTime.now());
 
                 if (error != null && error.toLowerCase().contains("invalid credentials")) {
                     mikrotik.setDescription("AUTH_FAILED");
-
                 } else if (error != null &&
-                        (
-                         error.toLowerCase().contains("timeout") ||
+                        (error.toLowerCase().contains("timeout") ||
                          error.toLowerCase().contains("refused") ||
-                         error.toLowerCase().contains("unreachable")
-                        )) {
-
+                         error.toLowerCase().contains("unreachable"))) {
                     mikrotik.setDescription("OFFLINE");
-
-                } else 
-                    {
+                } else {
                     mikrotik.setDescription("DISCOVERY_FAILED");
-                   }
-                networkDeviceRepository.save(mikrotik);
-            } finally {
-
-                try {
-
-                    mikrotikClient.disconnect();
-
-                } catch (Exception ignored) {
                 }
+                networkDeviceRepository.save(mikrotik);
             }
         }
         log.info("Router discovery cycle completed.");
@@ -137,22 +120,14 @@ public class RouterDiscoveryService {
             /*
              * DETECT MANAGEMENT CAPABILITY
              */
-            try {
-
-                mikrotikClient.connect(
-                        ip,
-                        8728,
-                        "",
-                        ""
-                );
+            try (MikrotikConnection ignored = mikrotikClientManager.openConnectionPlaintext(
+                    ip, 8728, "", "")) {
 
                 nodeStatus = "MANAGED";
 
                 authStatus = "NO_AUTH";
 
                 routerType = "MIKROTIK";
-
-                mikrotikClient.disconnect();
 
             } catch (Exception e) {
 

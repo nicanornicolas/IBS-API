@@ -5,7 +5,8 @@ import java.util.List;
 
 import org.springframework.stereotype.Service;
 
-import com.ikonex.ibs_api.networkdevice.client.MikrotikClient;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
 import com.ikonex.ibs_api.networkdevice.entity.NetworkDevice;
 import com.ikonex.ibs_api.networkdevice.repository.NetworkDeviceRepository;
 import com.ikonex.ibs_api.networkdevice.util.AesEncryptionUtil;
@@ -30,7 +31,7 @@ public class NetworkRouterService {
     private final NetworkDeviceRepository networkDeviceRepository;
     private final NetworkCredentialRepository networkCredentialRepository;
     private final AesEncryptionUtil aesEncryptionUtil;
-    private final MikrotikClient mikrotikClient;
+    private final MikrotikClientManager mikrotikClientManager;
 
     public List<NetworkRouter> getPendingRouters() {
         return networkRouterRepository .findByDiscoveryStatus("DISCOVERED");
@@ -382,17 +383,12 @@ public class NetworkRouterService {
                         credential.getPasswordEncrypted()
                 );
 
-        try {
-
-            /*
-             * CONNECT DIRECTLY TO TARGET ROUTER
-             */
-            mikrotikClient.connect(
+        try (MikrotikConnection conn = mikrotikClientManager.openConnectionPlaintext(
                     router.getIpAddress(),
                     credential.getApiPort(),
                     credential.getUsername(),
                     password
-            );
+            )) {
 
             String message;
 
@@ -400,7 +396,7 @@ public class NetworkRouterService {
 
                 case REBOOT:
 
-                    mikrotikClient.executeCommand(
+                    conn.executeCommand(
                             "/system/reboot"
                     );
 
@@ -414,7 +410,7 @@ public class NetworkRouterService {
 
                 case RESET:
 
-                    mikrotikClient.executeCommand(
+                    conn.executeCommand(
                             "/system/reset-configuration"
                     );
 
@@ -448,7 +444,7 @@ public class NetworkRouterService {
 
                 case DISCONNECT:
 
-                    mikrotikClient.executeCommand(
+                    conn.executeCommand(
                             "/interface/disable numbers=ether1"
                     );
 
@@ -462,7 +458,7 @@ public class NetworkRouterService {
 
                 case RECONNECT:
 
-                    mikrotikClient.executeCommand(
+                    conn.executeCommand(
                             "/interface/enable numbers=ether1"
                     );
 
@@ -476,7 +472,7 @@ public class NetworkRouterService {
 
                 case BACKUP_CONFIG:
 
-                    mikrotikClient.executeCommand(
+                    conn.executeCommand(
                             "/system/backup/save name=auto_backup"
                     );
 
@@ -492,7 +488,7 @@ public class NetworkRouterService {
 
                 case UPDATE_FIRMWARE:
 
-                    mikrotikClient.executeCommand(
+                    conn.executeCommand(
                             "/system/package/update/install"
                     );
 
@@ -528,8 +524,6 @@ public class NetworkRouterService {
             }
 
             networkRouterRepository.save(router);
-
-            mikrotikClient.disconnect();
 
             return RouterActionResponse.builder()
                     .routerId(router.getIdxno())
