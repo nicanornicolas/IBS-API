@@ -164,4 +164,10 @@ public class NetworkRouter {
 
     @Column(name = "hotspot_enabled")
     private Boolean hotspotEnabled;
+
+    @Column(name = "vpn_ip", length = 50)
+    private String vpnIp;
+
+    @Column(name = "wireguard_public_key", length = 100)
+    private String wireguardPublicKey;
 }
