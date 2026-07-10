@@ -13,26 +13,33 @@ import jakarta.persistence.PersistenceContext;
 public class TunnelIpAllocator {
 
     private static final Logger log = LoggerFactory.getLogger(TunnelIpAllocator.class);
-    private static final int MAX_LAST_OCTET = 254;
 
-    @Value("${wireguard.tunnel.base-ip:10.8.0}")
-    private String baseTunnelIp;
+    private static final int RESERVED_INFRA_OFFSET = 256;
+    private static final long MAX_POOL_SEQ = 65534;
+
+    @Value("${wireguard.tunnel.base-subnet:10.8}")
+    private String baseSubnet;
 
     @PersistenceContext
     private EntityManager entityManager;
 
     @Transactional
     public String assignNextTunnelIp() {
-        Long nextOctet = (Long) entityManager.createNativeQuery("SELECT nextval('tunnel_ip_seq')")
+        Long seq = (Long) entityManager.createNativeQuery("SELECT nextval('tunnel_ip_seq')")
                 .getSingleResult();
 
-        if (nextOctet > MAX_LAST_OCTET) {
-            log.error("Tunnel IP pool exhausted. Next octet: {}", nextOctet);
-            throw new IllegalStateException("No available tunnel IPs. Maximum limit of " + MAX_LAST_OCTET + " reached.");
+        if (seq > MAX_POOL_SEQ) {
+            log.error("Tunnel IP pool exhausted. Sequence value: {}", seq);
+            throw new IllegalStateException("No available tunnel IPs. Maximum pool size of " + MAX_POOL_SEQ + " reached.");
         }
 
-        String tunnelIp = baseTunnelIp + "." + nextOctet;
-        log.info("Assigned tunnel IP: {} (sequence octet: {})", tunnelIp, nextOctet);
+        long adjusted = seq + RESERVED_INFRA_OFFSET;
+
+        int thirdOctet = (int) ((adjusted / 256) % 256);
+        int fourthOctet = (int) (adjusted % 256);
+
+        String tunnelIp = baseSubnet + "." + thirdOctet + "." + fourthOctet;
+        log.info("Allocated tunnel IP: {}/32 (sequence: {})", tunnelIp, seq);
         return tunnelIp;
     }
 }
