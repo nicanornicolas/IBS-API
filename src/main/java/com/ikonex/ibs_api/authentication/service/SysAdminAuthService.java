@@ -1,5 +1,7 @@
 package com.ikonex.ibs_api.authentication.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 
@@ -122,8 +124,9 @@ public AuthResponse verify(
                 "OTP has expired");
     }
 
-    if(!token.getOtp()
-            .equals(request.getOtp()))
+    if(!MessageDigest.isEqual(
+            token.getOtp().getBytes(StandardCharsets.UTF_8),
+            request.getOtp().getBytes(StandardCharsets.UTF_8)))
     {
         throw new RuntimeException(
                 "Invalid OTP");

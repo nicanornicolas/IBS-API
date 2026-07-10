@@ -14,6 +14,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 
@@ -85,7 +87,9 @@ public class OtpService {
             throw new RuntimeException("OTP has expired. Please request a new one.");
         }
 
-        if (!token.getOtp().equals(otp)) {
+        if (!MessageDigest.isEqual(
+                token.getOtp().getBytes(StandardCharsets.UTF_8),
+                otp.getBytes(StandardCharsets.UTF_8))) {
             throw new RuntimeException("Invalid OTP.");
         }
 

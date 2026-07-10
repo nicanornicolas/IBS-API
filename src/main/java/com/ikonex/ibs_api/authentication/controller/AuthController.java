@@ -22,6 +22,7 @@ import com.ikonex.ibs_api.common.response.ResponseFactory;
 import com.ikonex.ibs_api.systemsetup.service.AuditLogService;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -63,7 +64,7 @@ public class AuthController {
                     AuditModules.Action.LOGIN,
                     "Failed login attempt for user '" + request.getUsername() + "': " + e.getMessage(),
                     "/api/v1/auth/userlogin",
-                    true
+                    false
             );
             return ResponseFactory.error(HttpStatus.UNAUTHORIZED, e.getMessage());
         }
@@ -138,7 +139,8 @@ public class AuthController {
         }
     }
     
-    @Operation(summary = "view -admin", security = {}) 
+    @Operation(summary = "Generate BCrypt hash - SYSADMIN only", security = {})
+    @PreAuthorize("hasRole('SYSADMIN')")
     @GetMapping("/active")
     public ResponseEntity<ApiResponse<String>> generatePassword(@RequestParam String password)
     {
