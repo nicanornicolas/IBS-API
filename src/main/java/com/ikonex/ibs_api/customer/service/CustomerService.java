@@ -18,7 +18,9 @@ import com.ikonex.ibs_api.customer.repository.CustomerUserRepository;
 import com.ikonex.ibs_api.customer.repository.SubscriberRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CustomerService {
@@ -80,7 +82,19 @@ public class CustomerService {
 
         Subscriber sub = subscriberRepository.findByUserIdxno(userIdxno).orElseThrow(() -> new ApiException("Subscriber not found", HttpStatus.NOT_FOUND));
 
-        LocalDateTime newExpiry = calculateExpiry(duration, unit);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime currentExpiry = sub.getExpiryDate();
+
+        LocalDateTime newExpiry;
+        if (Boolean.TRUE.equals(sub.getIsSubActive()) && currentExpiry != null && currentExpiry.isAfter(now)) {
+            newExpiry = currentExpiry.plusDays(calculateDurationDays(duration, unit));
+            log.info("Early renewal. Extended expiry for {} to {}", sub.getAcno(), newExpiry);
+        } else {
+            newExpiry = calculateExpiry(duration, unit);
+            sub.setIsSubActive(true);
+            log.info("Reactivated expired account. New expiry for {} is {}", sub.getAcno(), newExpiry);
+        }
+
         sub.setExpiryDate(newExpiry);
 
         subscriberRepository.save(sub);
@@ -150,6 +164,17 @@ public class CustomerService {
             case "DAYS": return now.plusDays(duration);
             case "WEEKS": return now.plusWeeks(duration);
             case "MONTHS": return now.plusMonths(duration);
+            default: throw new ApiException("Invalid unit", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private long calculateDurationDays(Integer duration, String unit) {
+        switch (unit.toUpperCase()) {
+            case "MINUTES": return Math.max(1, duration / 1440);
+            case "HOURS": return Math.max(1, duration / 24);
+            case "DAYS": return duration;
+            case "WEEKS": return duration * 7L;
+            case "MONTHS": return duration * 30L;
             default: throw new ApiException("Invalid unit", HttpStatus.BAD_REQUEST);
         }
     }
