@@ -8,6 +8,7 @@ import com.ikonex.ibs_api.customer.enums.PppoeSubscriptionStatus;
 import com.ikonex.ibs_api.customer.repository.PppoePackageRepository;
 import com.ikonex.ibs_api.customer.repository.PppoeSubscriptionRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SubscriptionService {
@@ -38,8 +40,8 @@ public class SubscriptionService {
         PppoePackage pppoePackage = pppoePackageRepository.findById(request.getPackageId())
                 .orElseThrow(() -> new ApiException("Package not found", HttpStatus.NOT_FOUND));
 
-        LocalDate startDate = LocalDate.now();
-        LocalDate expiryDate = startDate.plusDays(pppoePackage.getDurationDays());
+        LocalDate today = LocalDate.now();
+        LocalDate expiryDate = today.plusDays(pppoePackage.getDurationDays());
 
         // Check for existing active subscription
         Optional<PppoeSubscription> optionalSubscription = getActiveSubscription(request.getCustomerId());
@@ -50,17 +52,26 @@ public class SubscriptionService {
             subscription = PppoeSubscription.builder()
                     .customerId(request.getCustomerId())
                     .packageId(request.getPackageId())
-                    .startDate(startDate)
+                    .startDate(today)
                     .expiryDate(expiryDate)
                     .status(PppoeSubscriptionStatus.ACTIVE)
                     .isActive(true)
                     .build();
+            log.info("Created new subscription for customer {}, expires: {}", request.getCustomerId(), expiryDate);
         } else {
-            // Update existing active subscription
+            // Update existing active subscription — calendar-aware extension
             subscription = optionalSubscription.get();
             subscription.setPackageId(request.getPackageId());
-            subscription.setStartDate(startDate);
-            subscription.setExpiryDate(expiryDate);
+
+            LocalDate currentExpiry = subscription.getExpiryDate();
+            if (currentExpiry != null && currentExpiry.isAfter(today)) {
+                subscription.setExpiryDate(currentExpiry.plusDays(pppoePackage.getDurationDays()));
+                log.info("Extended existing subscription for customer {} to {}", request.getCustomerId(), subscription.getExpiryDate());
+            } else {
+                subscription.setStartDate(today);
+                subscription.setExpiryDate(expiryDate);
+                log.info("Reactivated subscription for customer {}, new expiry: {}", request.getCustomerId(), expiryDate);
+            }
         }
 
         pppoeSubscriptionRepository.save(subscription);

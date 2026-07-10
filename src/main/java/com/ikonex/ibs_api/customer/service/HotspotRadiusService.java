@@ -1,9 +1,11 @@
 package com.ikonex.ibs_api.customer.service;
 
+import com.ikonex.ibs_api.common.util.RadiusPasswordUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -14,18 +16,28 @@ import java.time.LocalDateTime;
 public class HotspotRadiusService {
 
     private final JdbcTemplate jdbcTemplate;
+    private final RadiusPasswordUtil radiusPasswordUtil;
 
+    @Transactional
     public void createHotspotUser(String voucherCode, String rateLimit, LocalDateTime expiryDate) {
-        
+
         jdbcTemplate.update("DELETE FROM radcheck WHERE username = ?", voucherCode);
         jdbcTemplate.update("DELETE FROM radreply WHERE username = ?", voucherCode);
-      
-        jdbcTemplate.update("INSERT INTO radcheck (username, attribute, op, value) VALUES (?, 'Cleartext-Password', ':=', ?)", voucherCode, voucherCode);
+
+        String ntHash = radiusPasswordUtil.generateNtHash(voucherCode);
+
+        jdbcTemplate.update(
+                "INSERT INTO radcheck (username, attribute, op, value) VALUES (?, 'NT-Password', ':=', ?)",
+                voucherCode, ntHash
+        );
 
         if (rateLimit != null && !rateLimit.isBlank()) {
-           jdbcTemplate.update("INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Mikrotik-Rate-Limit', ':=', ?)", voucherCode, rateLimit);
+            jdbcTemplate.update(
+                    "INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Mikrotik-Rate-Limit', ':=', ?)",
+                    voucherCode, rateLimit
+            );
         }
-      
+
         if (expiryDate != null) {
             long seconds = Duration.between(LocalDateTime.now(), expiryDate).getSeconds();
 
@@ -36,8 +48,8 @@ public class HotspotRadiusService {
                 );
             }
         }
-        
-        log.info("[Hotspot-Radius] Created RADIUS user for voucher: {}", voucherCode);
+
+        log.info("[Hotspot-Radius] Securely provisioned RADIUS user for voucher: {}", voucherCode);
     }
 
     public void deleteHotspotUser(String voucherCode) {
