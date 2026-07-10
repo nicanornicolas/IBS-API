@@ -1,6 +1,7 @@
 package com.ikonex.ibs_api.networkdevice.service;
 
-import com.ikonex.ibs_api.networkdevice.client.MikrotikClient;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
 import com.ikonex.ibs_api.networkdevice.dto.AddDeviceRequest;
 import com.ikonex.ibs_api.networkdevice.dto.DeviceResponse;
 import com.ikonex.ibs_api.networkdevice.dto.DeviceStatusResponse;
@@ -27,35 +28,32 @@ public class NetworkDeviceService {
 
     private final NetworkDeviceRepository deviceRepository;
     private final AesEncryptionUtil aesEncryptionUtil;
-    private final MikrotikClient mikrotikClient;
+    private final MikrotikClientManager mikrotikClientManager;
     private final WireGuardService wireGuardService;
     private final ObjectMapper objectMapper;
     
-    public NetworkDeviceService(NetworkDeviceRepository deviceRepository,AesEncryptionUtil aesEncryptionUtil,MikrotikClient mikrotikClient,
+    public NetworkDeviceService(NetworkDeviceRepository deviceRepository,AesEncryptionUtil aesEncryptionUtil,MikrotikClientManager mikrotikClientManager,
                                  WireGuardService wireGuardService, ObjectMapper objectMapper) 
     {
         this.deviceRepository = deviceRepository;
         this.aesEncryptionUtil = aesEncryptionUtil;
-        this.mikrotikClient = mikrotikClient;
+        this.mikrotikClientManager = mikrotikClientManager;
         this.wireGuardService = wireGuardService;
         this.objectMapper = objectMapper;
     }
 
    
-    private void connectToDevice(NetworkDevice device, String password) {
+    private MikrotikConnection openDeviceConnection(NetworkDevice device, String password) {
         String vpnIp = device.getVpnIp();
         String lanIp = device.getIpAddress();
 
         if (vpnIp != null) {
             try {
-                mikrotikClient.connect(vpnIp, device.getPort(), device.getUsername(), password);
-                return;
-            }
-            catch (Exception ignored) 
-            {  	
+                return mikrotikClientManager.openConnectionPlaintext(vpnIp, device.getPort(), device.getUsername(), password);
+            } catch (Exception ignored) {
             }
         }
-        mikrotikClient.connect(lanIp, device.getPort(), device.getUsername(), password);
+        return mikrotikClientManager.openConnectionPlaintext(lanIp, device.getPort(), device.getUsername(), password);
     }
 
 
@@ -76,29 +74,25 @@ public class NetworkDeviceService {
 
             if (!isTunnelBased) {
                 boolean reachable = false;
-                try {
-                    mikrotikClient.connect(
-                            request.getIpAddress(),
-                            request.getPort() != null ? request.getPort() : 8728,
-                            request.getUsername(),
-                            request.getPassword()
-                    );
-                    mikrotikClient.disconnect();
+                try (MikrotikConnection ignored = mikrotikClientManager.openConnectionPlaintext(
+                        request.getIpAddress(),
+                        request.getPort() != null ? request.getPort() : 8728,
+                        request.getUsername(),
+                        request.getPassword())) {
                     reachable = true;
                 } catch (Exception ignored) {}
           
-                if (reachable && device.getVpnIp() == null) {
+                if (reachable && device.getVpnIp() == null && mikrotikClientManager.isVpnEnabled()) {
                     try {
                         WgPeerResponse peer = wireGuardService.createPeer(request.getName());
 
-                        mikrotikClient.connect(
+                        try (MikrotikConnection conn = mikrotikClientManager.openConnectionPlaintext(
                                 request.getIpAddress(),
                                 request.getPort() != null ? request.getPort() : 8728,
                                 request.getUsername(),
-                                request.getPassword()
-                        );
-                        mikrotikClient.configureWireguard(peer.getPublicKey(), peer.getVpnIp());
-                        mikrotikClient.disconnect();
+                                request.getPassword())) {
+                            conn.configureWireguard(peer.getPublicKey(), peer.getVpnIp(), mikrotikClientManager.getWireguardServerIp());
+                        }
 
                         device.setVpnIp(peer.getVpnIp());
 
@@ -195,35 +189,21 @@ public class NetworkDeviceService {
         {
             throw new RuntimeException("Interfaces supported only for MikroTik");
         }
-        try
-        {
-            String password = aesEncryptionUtil.decrypt(device.getPassword());
-            connectToDevice(device, password);
-            return mikrotikClient.executeCommand("/interface/print");
-        }
-        finally
-        {
-            mikrotikClient.disconnect();
+        try (MikrotikConnection conn = openDeviceConnection(device, aesEncryptionUtil.decrypt(device.getPassword()))) {
+            return conn.executeCommand("/interface/print");
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to get device interfaces: " + e.getMessage(), e);
         }
     }
  
     public void testMikrotikConnection(AddDeviceRequest request) {
-        try 
-        {
-            mikrotikClient.connect(
-                    request.getIpAddress(),
-                    request.getPort(),
-                    request.getUsername(),
-                    request.getPassword()
-            );
-        } 
-        catch (Exception e) 
-        {
+        try (MikrotikConnection ignored = mikrotikClientManager.openConnectionPlaintext(
+                request.getIpAddress(),
+                request.getPort(),
+                request.getUsername(),
+                request.getPassword())) {
+        } catch (Exception e) {
             throw new RuntimeException("Cannot connect to MikroTik: " + e.getMessage());
-        }
-        finally
-        {
-            mikrotikClient.disconnect();
         }
     }
   
@@ -277,18 +257,16 @@ public class NetworkDeviceService {
     {
         DeviceCacheData cache = new DeviceCacheData();
 
-        try
+        try (MikrotikConnection conn = openDeviceConnection(device, aesEncryptionUtil.decrypt(device.getPassword())))
         {
-            String password = aesEncryptionUtil.decrypt(device.getPassword());
-            connectToDevice(device,password);
-            List<Map<String,String>> identity = mikrotikClient.executeCommand("/system/identity/print");
+            List<Map<String,String>> identity = conn.executeCommand("/system/identity/print");
 
             if(!identity.isEmpty())
             {
                 cache.setIdentity(identity.get(0).getOrDefault("name",""));
             }
 
-            List<Map<String,String>> resource = mikrotikClient.executeCommand("/system/resource/print");
+            List<Map<String,String>> resource = conn.executeCommand("/system/resource/print");
 
             if(!resource.isEmpty())
             {
@@ -301,14 +279,14 @@ public class NetworkDeviceService {
                 device.setCpuLoad(res.get("cpu-load")+"%");
             }
 
-            cache.setInterfaces(mikrotikClient.executeCommand("/interface/print")
+            cache.setInterfaces(conn.executeCommand("/interface/print")
                     .stream()
                     .filter(i -> !"!done".equals(i.get("type")))
                     .collect(Collectors.toList())
             );
 
             cache.setNeighbors(
-                mikrotikClient.executeCommand("/ip/neighbor/print")
+                conn.executeCommand("/ip/neighbor/print")
                     .stream()
                     .filter(n -> !"!done".equals(n.get("type")))
                     .collect(Collectors.toList())
@@ -320,10 +298,6 @@ public class NetworkDeviceService {
         {
             cache.setOnline(false);
             device.setOnline(false);
-        }
-        finally
-        {
-            mikrotikClient.disconnect();
         }
 
         try

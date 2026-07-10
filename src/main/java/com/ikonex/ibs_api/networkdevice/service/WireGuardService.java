@@ -109,6 +109,54 @@ public class WireGuardService {
             log.error("[WireGuard] Failed to remove peer {}: {}", publicKey, e.getMessage());
         }
     }
+
+    public void registerMikrotikPeer(String mikrotikPublicKey, String assignedVpnIp) {
+        log.info("[WireGuard] Provisioning wg0 Hub Peer. IP: {}, Key: {}", assignedVpnIp, mikrotikPublicKey);
+
+        if (mockMode) {
+            log.info("[WireGuard][MOCK] Would add peer {} to wg0 hub", mikrotikPublicKey);
+        } else {
+            try {
+                int exit = new ProcessBuilder(
+                        "wg", "set", "wg0",
+                        "peer", mikrotikPublicKey,
+                        "allowed-ips", assignedVpnIp + "/32"
+                ).redirectErrorStream(true).start().waitFor();
+
+                if (exit != 0) {
+                    log.warn("[WireGuard] wg set wg0 failed with code: {}. Ensure wireguard-tools are installed.", exit);
+                } else {
+                    log.debug("[WireGuard] wg0 kernel state updated for {}", assignedVpnIp);
+                }
+            } catch (Exception e) {
+                log.error("[WireGuard] Failed to execute wg set on wg0. Is the container in host network mode?", e);
+            }
+        }
+
+        String peerConfig = String.format(
+                "%n%n[Peer]%n# IBS-API Auto-Provisioned (%s)%nPublicKey = %s%nAllowedIPs = %s/32%n",
+                assignedVpnIp, mikrotikPublicKey, assignedVpnIp
+        );
+
+        try {
+            Files.writeString(Path.of(wg0ConfigPath), peerConfig, StandardOpenOption.APPEND);
+            log.info("[WireGuard] Appended peer {} to {}", assignedVpnIp, wg0ConfigPath);
+        } catch (IOException e) {
+            log.error("[WireGuard] Failed to append to wg0 config", e);
+            throw new RuntimeException("VPN Hub disk write failed: " + e.getMessage(), e);
+        }
+    }
+
+    public String generateZtpScript(String routerName, String mikrotikPublicKey, String assignedVpnIp) {
+        return String.format(
+            "# RUN THIS ON THE MIKROTIK TERMINAL — %s%n" +
+            "/interface wireguard add name=wg-ibs listen-port=13231 private-key=\"[YOUR_PRIVATE_KEY]\" comment=\"IBS Core\"%n" +
+            "/ip address add address=%s/16 interface=wg-ibs%n" +
+            "/interface wireguard peers add interface=wg-ibs public-key=\"%s\" endpoint-address=%s allowed-address=10.8.0.0/16 persistent-keepalive=25s%n" +
+            "/ip firewall filter add chain=input src-address=10.8.0.0/16 action=accept place-before=0 comment=\"Allow IBS Management\"%n",
+            routerName, assignedVpnIp, serverPublicKey, serverEndpoint
+        );
+    }
   
     private void addPeerToWgBilling(String publicKey, String tunnelIp,
                                      String vpnDnsName, int vpnPort) {

@@ -2,13 +2,13 @@ package com.ikonex.ibs_api.networkdevice.service;
 
 import com.ikonex.ibs_api.common.exception.ApiException;
 import com.ikonex.ibs_api.customer.service.HotspotRadiusService;
-import com.ikonex.ibs_api.networkdevice.client.MikrotikClient;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
 import com.ikonex.ibs_api.networkdevice.dto.*;
 import com.ikonex.ibs_api.networkdevice.entity.*;
 import com.ikonex.ibs_api.networkdevice.repository.*;
 import com.ikonex.ibs_api.paymentintegration.entity.TriggerPayment;
 import com.ikonex.ibs_api.paymentintegration.repository.TriggerPaymentRepository;
-import com.ikonex.ibs_api.networkdevice.util.AesEncryptionUtil;
 import com.ikonex.ibs_api.paymentintegration.service.MpesaService;
 import com.ikonex.ibs_api.systemsetup.entity.NetPackage;
 import com.ikonex.ibs_api.systemsetup.repository.NetPackageRepository;
@@ -36,8 +36,7 @@ public class HotspotSessionService {
     private final HotspotSessionRepository sessionRepository;
     private final DeviceMacHistoryRepository macHistoryRepository;
     private final NetworkDeviceRepository deviceRepository;
-    private final AesEncryptionUtil aesEncryptionUtil;
-    private final MikrotikClient mikrotikClient;
+    private final MikrotikClientManager mikrotikClientManager;
     private final NetPackageRepository netPackageRepository;
     private final MpesaService mpesaService;
     private final HotspotRadiusService hotspotRadiusService;
@@ -109,19 +108,26 @@ public class HotspotSessionService {
                 .customerNumber(request.getPhone())
                 .paymentmode("mpesa")
                 .issuccessfull(false)
+                .status("PENDING")
                 .build();
-        triggerPaymentRepository.save(payment);
+        TriggerPayment savedPayment = triggerPaymentRepository.save(payment);
 
-        // Trigger STK push
+        // Trigger STK push and capture CheckoutRequestID
         try {
-            mpesaService.initiateStkPush(
+            var stkResponse = mpesaService.initiateStkPush(
                     request.getPhone(),
                     pkg.getPrice().toBigInteger().toString(),
                     pkg.getPackageName()
             );
-            log.info("[Hotspot] STK push sent to: {}", request.getPhone());
+            log.info("[Hotspot] STK push sent to: {}. CheckoutRequestID: {}",
+                    request.getPhone(), stkResponse.getCheckoutRequestID());
+
+            savedPayment.setCheckoutRequestId(stkResponse.getCheckoutRequestID());
+            triggerPaymentRepository.save(savedPayment);
         } catch (Exception e) {
             log.error("[Hotspot] STK push failed for {}: {}", request.getPhone(), e.getMessage());
+            savedPayment.setStatus("STK_FAILED");
+            triggerPaymentRepository.save(savedPayment);
         }
 
         saveMacHistory(request.getPhone(), mac,
@@ -191,17 +197,21 @@ public class HotspotSessionService {
         NetworkDevice device = deviceRepository.findById(deviceId)
                 .orElseThrow(() -> new RuntimeException("Device not found: " + deviceId));
                 
-        try {
-            connectToDevice(device);
+        try (MikrotikConnection conn = openDeviceConnection(device)) {
             
-            // Add RADIUS server to MikroTik
-            List<Map<String, String>> existingRadius = mikrotikClient.executeCommand("/radius/print", "?service=hotspot");
+            List<Map<String, String>> existingRadius = conn.executeCommand("/radius/print", "?service=hotspot");
             existingRadius.stream()
                     .map(r -> r.get(".id"))
                     .filter(id -> id != null)
-                    .forEach(id -> mikrotikClient.executeCommand("/radius/remove", "=.id=" + id));
+                    .forEach(id -> {
+                        try {
+                            conn.executeCommand("/radius/remove", "=.id=" + id);
+                        } catch (Exception e) {
+                            log.warn("[Hotspot-Radius] Failed to remove radius entry {}: {}", id, e.getMessage());
+                        }
+                    });
             
-            mikrotikClient.executeCommand(
+            conn.executeCommand(
                     "/radius/add",
                     "=service=hotspot",
                     "=address=" + radiusServerIp,
@@ -211,18 +221,13 @@ public class HotspotSessionService {
                     "=timeout=3s"
             );
             
-            // Configure hotspot to use RADIUS
-            mikrotikClient.executeCommand("/ip/hotspot/set", "use-radius=yes");
-            
-            // Set RADIUS accounting
-            mikrotikClient.executeCommand("/ip/hotspot/set", "accounting=yes");
+            conn.executeCommand("/ip/hotspot/set", "use-radius=yes");
+            conn.executeCommand("/ip/hotspot/set", "accounting=yes");
             
             log.info("[Hotspot-Radius] Provisioned RADIUS on MikroTik: {}", device.getName());
         } catch (Exception e) {
             log.error("[Hotspot-Radius] Failed to provision RADIUS on {}: {}", device.getName(), e.getMessage());
             throw new RuntimeException("Failed to provision RADIUS: " + e.getMessage());
-        } finally {
-            mikrotikClient.disconnect();
         }
     }
 
@@ -322,13 +327,11 @@ public class HotspotSessionService {
     private void ensureProfileExistsOnMikrotik(NetworkDevice device,
                                                 String profileName,
                                                 NetPackage pkg) {
-        if ("default".equals(profileName)) return; // default always exists
+        if ("default".equals(profileName)) return;
 
-        try {
-            connectToDevice(device);
+        try (MikrotikConnection conn = openDeviceConnection(device)) {
 
-            // Check if profile already exists
-            List<Map<String, String>> profiles = mikrotikClient.executeCommand(
+            List<Map<String, String>> profiles = conn.executeCommand(
                     "/ip/hotspot/user/profile/print",
                     "?name=" + profileName);
 
@@ -336,8 +339,7 @@ public class HotspotSessionService {
                     .anyMatch(p -> profileName.equals(p.get("name")));
 
             if (!exists) {
-                // Create the profile with rate limit
-                mikrotikClient.executeCommand(
+                conn.executeCommand(
                         "/ip/hotspot/user/profile/add",
                         "=name=" + profileName,
                         "=rate-limit=" + profileName,
@@ -348,28 +350,28 @@ public class HotspotSessionService {
         } catch (Exception e) {
             log.warn("[MikroTik] Could not ensure profile {} on {}: {}",
                     profileName, device.getName(), e.getMessage());
-        } finally {
-            mikrotikClient.disconnect();
         }
     }
 
     // ── MikroTik: create hotspot user ─────────────────────────────────────
     private void createMikrotikHotspotUser(HotspotSession session) {
-        try {
-            connectToDevice(session.getDevice());
+        try (MikrotikConnection conn = openDeviceConnection(session.getDevice())) {
 
-            // Remove existing user if any (avoid duplicate error)
-            List<Map<String, String>> existing = mikrotikClient.executeCommand(
+            List<Map<String, String>> existing = conn.executeCommand(
                     "/ip/hotspot/user/print",
                     "?name=" + session.getMacAddress());
             existing.stream()
                     .map(u -> u.get(".id"))
                     .filter(id -> id != null)
-                    .forEach(id -> mikrotikClient.executeCommand(
-                            "/ip/hotspot/user/remove", "=.id=" + id));
+                    .forEach(id -> {
+                        try {
+                            conn.executeCommand("/ip/hotspot/user/remove", "=.id=" + id);
+                        } catch (Exception e) {
+                            log.warn("[MikroTik] Failed to remove existing user {}: {}", id, e.getMessage());
+                        }
+                    });
 
-            // Add fresh user
-            mikrotikClient.executeCommand(
+            conn.executeCommand(
                     "/ip/hotspot/user/add",
                     "=name=" + session.getMacAddress(),
                     "=password=" + session.getMacAddress(),
@@ -382,16 +384,13 @@ public class HotspotSessionService {
         } catch (Exception e) {
             log.error("[MikroTik] Failed to create user for MAC {}: {}",
                     session.getMacAddress(), e.getMessage());
-        } finally {
-            mikrotikClient.disconnect();
         }
     }
 
     // ── MikroTik: auto-login the MAC so customer gets internet immediately ─
     private void loginMikrotikHotspotUser(HotspotSession session) {
-        try {
-            connectToDevice(session.getDevice());
-            mikrotikClient.executeCommand(
+        try (MikrotikConnection conn = openDeviceConnection(session.getDevice())) {
+            conn.executeCommand(
                     "/ip/hotspot/active/login",
                     "=user=" + session.getMacAddress(),
                     "=password=" + session.getMacAddress(),
@@ -403,68 +402,70 @@ public class HotspotSessionService {
         } catch (Exception e) {
             log.warn("[MikroTik] Auto-login failed for MAC {} — customer may need to refresh: {}",
                     session.getMacAddress(), e.getMessage());
-        } finally {
-            mikrotikClient.disconnect();
         }
     }
 
     // ── MikroTik: ensure user exists (reconnect) ───────────────────────────
     private void ensureMikrotikUserExists(HotspotSession session) {
-        try {
-            connectToDevice(session.getDevice());
-            List<Map<String, String>> users = mikrotikClient.executeCommand(
+        boolean needsRecreation = false;
+        try (MikrotikConnection conn = openDeviceConnection(session.getDevice())) {
+            List<Map<String, String>> users = conn.executeCommand(
                     "/ip/hotspot/user/print", "?name=" + session.getMacAddress());
             boolean exists = users.stream()
                     .anyMatch(u -> session.getMacAddress().equals(u.get("name")));
-            if (!exists) {
-                mikrotikClient.disconnect();
-                createMikrotikHotspotUser(session);
-                loginMikrotikHotspotUser(session);
-            }
+            needsRecreation = !exists;
         } catch (Exception e) {
             log.error("[MikroTik] Failed to check user for MAC {}: {}",
                     session.getMacAddress(), e.getMessage());
-        } finally {
-            try { mikrotikClient.disconnect(); } catch (Exception ignored) {}
+            return;
+        }
+        if (needsRecreation) {
+            createMikrotikHotspotUser(session);
+            loginMikrotikHotspotUser(session);
         }
     }
 
     // ── MikroTik: remove hotspot user ─────────────────────────────────────
     private void removeMikrotikUser(HotspotSession session) {
-        try {
-            connectToDevice(session.getDevice());
-            mikrotikClient.executeCommand("/ip/hotspot/user/print",
+        try (MikrotikConnection conn = openDeviceConnection(session.getDevice())) {
+            conn.executeCommand("/ip/hotspot/user/print",
                     "?name=" + session.getMacAddress())
                     .stream()
                     .map(u -> u.get(".id"))
                     .filter(id -> id != null)
-                    .forEach(id -> mikrotikClient.executeCommand(
-                            "/ip/hotspot/user/remove", "=.id=" + id));
+                    .forEach(id -> {
+                        try {
+                            conn.executeCommand("/ip/hotspot/user/remove", "=.id=" + id);
+                        } catch (Exception e) {
+                            log.warn("[MikroTik] Failed to remove user {}: {}", id, e.getMessage());
+                        }
+                    });
 
-            // Also disconnect active session on MikroTik
-            mikrotikClient.executeCommand("/ip/hotspot/active/print",
+            conn.executeCommand("/ip/hotspot/active/print",
                     "?mac-address=" + session.getMacAddress())
                     .stream()
                     .map(u -> u.get(".id"))
                     .filter(id -> id != null)
-                    .forEach(id -> mikrotikClient.executeCommand(
-                            "/ip/hotspot/active/remove", "=.id=" + id));
+                    .forEach(id -> {
+                        try {
+                            conn.executeCommand("/ip/hotspot/active/remove", "=.id=" + id);
+                        } catch (Exception e) {
+                            log.warn("[MikroTik] Failed to remove active session {}: {}", id, e.getMessage());
+                        }
+                    });
 
             log.info("[MikroTik] Removed user — MAC: {} on {}",
                     session.getMacAddress(), session.getDevice().getName());
         } catch (Exception e) {
             log.error("[MikroTik] Failed to remove user for MAC {}: {}",
                     session.getMacAddress(), e.getMessage());
-        } finally {
-            mikrotikClient.disconnect();
         }
     }
 
     // ── Connect to MikroTik device ────────────────────────────────────────
-    private void connectToDevice(NetworkDevice device) {
-        String password = aesEncryptionUtil.decrypt(device.getPassword());
-        mikrotikClient.connect(device.getIpAddress(), device.getPort(),
-                device.getUsername(), password);
+    private MikrotikConnection openDeviceConnection(NetworkDevice device) {
+        return mikrotikClientManager.openConnection(device.getIpAddress(), device.getPort(),
+                device.getUsername(), device.getPassword());
     }
 
     // ── Resolve which MikroTik device serves this client IP ───────────────
