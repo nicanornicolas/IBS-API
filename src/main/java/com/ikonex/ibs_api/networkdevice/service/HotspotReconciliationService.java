@@ -22,23 +22,27 @@ public class HotspotReconciliationService {
     public void reconcileSessions() {
         log.info("[Hotspot-Reconciliation] Starting orphan session check...");
 
-        String sql = """
-            SELECT hs.id, hs.voucher_code, hs.mac_address
-            FROM hotspot_session hs
-            JOIN radacct ra ON hs.voucher_code = ra.username
-            WHERE hs.session_status = 'ACTIVE'
-              AND ra.acctstoptime IS NOT NULL
-              AND ra.acctstoptime > NOW() - INTERVAL '15 minutes'
-            """;
+        try {
+            String sql = """
+                SELECT hs.id, hs.voucher_code, hs.mac_address
+                FROM hotspot_session hs
+                JOIN radacct ra ON hs.voucher_code = ra.username
+                WHERE hs.session_status = 'ACTIVE'
+                  AND ra.acctstoptime IS NOT NULL
+                  AND ra.acctstoptime > NOW() - INTERVAL '15 minutes'
+                """;
 
-        List<Map<String, Object>> orphanSessions = jdbcTemplate.queryForList(sql);
-        for (Map<String, Object> row : orphanSessions) {
-            Long id = ((Number) row.get("id")).longValue();
-            String voucher = (String) row.get("voucher_code");
-            String mac = (String) row.get("mac_address");
-            log.warn("[Hotspot-Reconciliation] Found orphan session: ID={}, Voucher={}, MAC={}", id, voucher, mac);
+            List<Map<String, Object>> orphanSessions = jdbcTemplate.queryForList(sql);
+            for (Map<String, Object> row : orphanSessions) {
+                Long id = ((Number) row.get("id")).longValue();
+                String voucher = (String) row.get("voucher_code");
+                String mac = (String) row.get("mac_address");
+                log.warn("[Hotspot-Reconciliation] Found orphan session: ID={}, Voucher={}, MAC={}", id, voucher, mac);
+            }
+
+            log.info("[Hotspot-Reconciliation] Check complete. Found {} orphan sessions.", orphanSessions.size());
+        } catch (Exception e) {
+            log.warn("[Hotspot-Reconciliation] radacct table not available (RADIUS integration not configured). Skipping reconciliation. Error: {}", e.getMessage());
         }
-
-        log.info("[Hotspot-Reconciliation] Check complete. Found {} orphan sessions.", orphanSessions.size());
     }
 }
