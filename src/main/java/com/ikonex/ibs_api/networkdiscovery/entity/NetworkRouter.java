@@ -149,4 +149,19 @@ public class NetworkRouter {
 
     @Column(name = "credential_id")
     private Long credentialId;
+
+    @Column(name = "station_idxno")
+    private Long stationIdxno;
+
+    @Column(name = "router_username")
+    private String routerUsername;
+
+    @Column(name = "router_password")
+    private String routerPassword;
+
+    @Column(name = "pppoe_enabled")
+    private Boolean pppoeEnabled;
+
+    @Column(name = "hotspot_enabled")
+    private Boolean hotspotEnabled;
 }
