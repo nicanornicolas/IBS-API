@@ -1,9 +1,9 @@
 package com.ikonex.ibs_api.networkdevice.scheduler;
 
-import com.ikonex.ibs_api.networkdevice.client.MikrotikClient;
-import com.ikonex.ibs_api.networkdevice.entity.NetworkDevice;
-import com.ikonex.ibs_api.networkdevice.util.AesEncryptionUtil;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
 import com.ikonex.ibs_api.networkdevice.entity.HotspotSession;
+import com.ikonex.ibs_api.networkdevice.entity.NetworkDevice;
 import com.ikonex.ibs_api.networkdevice.repository.HotspotSessionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,8 +19,7 @@ import java.util.Map;
 public class SessionRecoveryService {
 
     private final HotspotSessionRepository sessionRepository;
-    private final AesEncryptionUtil aesEncryptionUtil;
-    private final MikrotikClient mikrotikClient;
+    private final MikrotikClientManager mikrotikClientManager;
 
     public void recoverSessions(NetworkDevice device) {
         // Find active sessions for this device that haven't expired
@@ -39,17 +38,14 @@ public class SessionRecoveryService {
         log.info("[Recovery] Recovering {} session(s) for device '{}'",
                 activeSessions.size(), device.getName());
 
-        try {
-            String password = aesEncryptionUtil.decrypt(device.getPassword());
-            mikrotikClient.connect(device.getIpAddress(), device.getPort(),
-                    device.getUsername(), password);
+        try (MikrotikConnection conn = mikrotikClientManager.openConnection(
+                device.getIpAddress(), device.getPort(), device.getUsername(), device.getPassword())) {
 
-            // Get existing users already on MikroTik
             List<Map<String, String>> existingUsers =
-                    mikrotikClient.executeCommand("/ip/hotspot/user/print");
+                    conn.executeCommand("/ip/hotspot/user/print");
 
             for (HotspotSession session : activeSessions) {
-                String mac = session.getMacAddress(); // use MAC as the identifier
+                String mac = session.getMacAddress();
 
                 boolean alreadyExists = existingUsers.stream()
                         .anyMatch(u -> mac.equals(u.get("name")));
@@ -60,7 +56,7 @@ public class SessionRecoveryService {
                 }
 
                 try {
-                    mikrotikClient.executeCommand(
+                    conn.executeCommand(
                             "/ip/hotspot/user/add",
                             "=name=" + mac,
                             "=password=" + mac,
@@ -77,8 +73,6 @@ public class SessionRecoveryService {
         } catch (Exception e) {
             log.error("[Recovery] Failed to connect to device '{}': {}",
                     device.getName(), e.getMessage());
-        } finally {
-            mikrotikClient.disconnect();
         }
     }
 }
