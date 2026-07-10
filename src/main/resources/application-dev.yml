@@ -15,5 +15,11 @@ wireguard:
   server:
     public-key: MOCK_SERVER_PUBLIC_KEY
     endpoint: 184.168.21.114:51820
+    tunnel-ip: 10.8.0.1
   tunnel:
     base-ip: 10.20.20
+    base-subnet: 10.8
+
+radius:
+  nas:
+    default-secret: IBS_AAA_Secure_Secret_2026!

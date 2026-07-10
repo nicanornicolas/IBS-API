@@ -11,6 +11,13 @@ wireguard:
   billing:
     config:
       path: /etc/wireguard/wg-billing.conf
+  server:
+    tunnel-ip: 10.8.0.1
   tunnel:
     base-ip: 192.168.216
+    base-subnet: 10.8
     start-index: 4
+
+radius:
+  nas:
+    default-secret: ${RADIUS_NAS_SECRET:IBS_AAA_Secure_Secret_2026!}
