@@ -11,9 +11,14 @@ public class MpesaCallbackFilterConfig {
     public FilterRegistrationBean<MpesaCallbackIpFilter> mpesaCallbackFilterRegistration(MpesaCallbackIpFilter filter) {
         FilterRegistrationBean<MpesaCallbackIpFilter> registration = new FilterRegistrationBean<>();
         registration.setFilter(filter);
-        registration.addUrlPatterns("/api/payments/mpesa/callback");
+        registration.addUrlPatterns(
+                "/api/payments/mpesa/callback",
+                "/api/v1/payments/mpesa/callback",
+                "/api/v1/hotspot/payment/callback",
+                "/api/v1/pppoe/payments/callback"
+        );
         registration.setName("mpesaCallbackIpFilter");
-        registration.setOrder(1); // Execute before other filters
+        registration.setOrder(1);
         return registration;
     }
 }

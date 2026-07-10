@@ -3,6 +3,7 @@ package com.ikonex.ibs_api.config;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -18,6 +19,7 @@ import com.ikonex.ibs_api.security.jwt.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 
 @Configuration
+@EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -40,10 +42,14 @@ public class SecurityConfig {
                             "/v3/api-docs/**",
                             "/swagger-ui.html",
 
-                            "/api/auth/**",
-                            "/api/v1/auth/**",
+                            "/api/v1/auth/userlogin",
+                            "/api/v1/auth/forgot-password",
+                            "/api/v1/auth/reset-password",
+                            "/api/v1/auth/sysadminlogin",
+                            "/api/v1/auth/sysadminlogin/verify",
 
                             "/api/payments/mpesa/callback",
+                            "/api/v1/payments/mpesa/callback",
 
                             "/hotspot/**",
                             "/api/hotspot/**",

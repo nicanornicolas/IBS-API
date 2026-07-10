@@ -15,13 +15,20 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Component
 public class MpesaCallbackIpFilter implements Filter {
 
     private static final Logger log = LoggerFactory.getLogger(MpesaCallbackIpFilter.class);
-    private static final String CALLBACK_PATH = "/api/payments/mpesa/callback";
+
+    private static final Set<String> CALLBACK_PATHS = Set.of(
+            "/api/payments/mpesa/callback",
+            "/api/v1/payments/mpesa/callback",
+            "/api/v1/hotspot/payment/callback",
+            "/api/v1/pppoe/payments/callback"
+    );
 
     @Value("${mpesa.callback.allowed-ips:}")
     private String allowedIpsConfig;
@@ -43,13 +50,14 @@ public class MpesaCallbackIpFilter implements Filter {
         HttpServletRequest request = (HttpServletRequest) servletRequest;
         HttpServletResponse response = (HttpServletResponse) servletResponse;
 
-        if (CALLBACK_PATH.equals(request.getRequestURI())) {
+        if (CALLBACK_PATHS.contains(request.getRequestURI())) {
             String remoteIp = getClientIpAddress(request);
 
             if (allowedIps.isEmpty()) {
                 log.warn("No allowed IPs configured for M-Pesa callback. Allowing request from IP: {}", remoteIp);
             } else if (!isIpAllowed(remoteIp)) {
-                log.error("Unauthorized IP {} attempted to access M-Pesa callback endpoint", remoteIp);
+                log.error("Unauthorized IP {} attempted to access M-Pesa callback endpoint: {}",
+                        remoteIp, request.getRequestURI());
                 response.sendError(HttpServletResponse.SC_FORBIDDEN, "Unauthorized IP address");
                 return;
             }
