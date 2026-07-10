@@ -18,4 +18,6 @@ public interface NetworkRouterRepository extends JpaRepository<NetworkRouter, Lo
     findByParentMikrotikIdAndParentRouterIdIsNull(
             UUID parentMikrotikId
     );
+
+    List<NetworkRouter> findByStationIdxno(Long stationIdxno);
 }
