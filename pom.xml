@@ -147,6 +147,12 @@
 		    <groupId>org.springframework.boot</groupId>
 		    <artifactId>spring-boot-starter-webflux</artifactId>
 		</dependency>
+		<!-- BouncyCastle for MD4 (NT-Hash) support in FreeRADIUS password hashing -->
+		<dependency>
+		    <groupId>org.bouncycastle</groupId>
+		    <artifactId>bcprov-jdk18on</artifactId>
+		    <version>1.77</version>
+		</dependency>
 	</dependencies>
 		<build>
 	    <plugins>
