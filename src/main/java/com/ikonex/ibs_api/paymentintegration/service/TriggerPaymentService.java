@@ -14,6 +14,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -38,67 +40,90 @@ public class TriggerPaymentService {
         TriggerPayment payment = TriggerPayment.builder()
                 .packageId(request.getPackageId().intValue())
                 .customerNumber(request.getCustomerNumber())
-                .paymentmode("mpesa")
+                .paymentmode(request.getPaymentmode())
                 .issuccessfull(false)
+                .status("PENDING")
                 .build();
         TriggerPayment saved = triggerPaymentRepository.save(payment);
         try {
             StkPushResponseDto stkResponse = mpesaService.initiateStkPush(
                     request.getCustomerNumber(), amount, netPackage.getPackageName());
             log.info("STK Push sent. CheckoutRequestID: {}", stkResponse.getCheckoutRequestID());
+
+            saved.setCheckoutRequestId(stkResponse.getCheckoutRequestID());
+            triggerPaymentRepository.save(saved);
         } catch (Exception e) {
             log.error("STK Push failed: {}", e.getMessage());
+            saved.setStatus("STK_FAILED");
+            triggerPaymentRepository.save(saved);
         }
         return toResponse(saved, netPackage.getPackageName());
     }
 
+    @Transactional
     public void handleCallback(MpesaCallbackDto callbackDto) {
         var stkCallback = callbackDto.getBody().getStkCallback();
+        String checkoutRequestId = stkCallback.getCheckoutRequestID();
         int resultCode = stkCallback.getResultCode();
         boolean isSuccessful = resultCode == 0;
-        log.info("M-Pesa Callback - ResultCode: {} Desc: {}", resultCode, stkCallback.getResultDesc());
+        log.info("M-Pesa Callback - CheckoutRequestID: {} ResultCode: {} Desc: {}",
+                checkoutRequestId, resultCode, stkCallback.getResultDesc());
 
-        String mpesaRefTemp = null;
-        String phoneTemp = null;
-        BigDecimal amountTemp = BigDecimal.ZERO;
+        // FIX M6: Lookup by CheckoutRequestID (not phone/mpesaReceipt)
+        TriggerPayment payment = triggerPaymentRepository.findByCheckoutRequestId(checkoutRequestId)
+                .orElseThrow(() -> {
+                    log.error("Orphaned Payment! No pending transaction for CheckoutRequestID: {}", checkoutRequestId);
+                    return new RuntimeException("No pending transaction found for CheckoutRequestID: " + checkoutRequestId);
+                });
 
-        if (isSuccessful && stkCallback.getCallbackMetadata() != null) {
-            for (var item : stkCallback.getCallbackMetadata().getItem()) {
-                log.info("  {} = {}", item.getName(), item.getValue());
-                switch (item.getName()) {
-                    case "MpesaReceiptNumber" -> mpesaRefTemp = String.valueOf(item.getValue());
-                    case "PhoneNumber"        -> phoneTemp    = normalizePhone(String.valueOf(item.getValue()));
-                    case "Amount"             -> amountTemp   = new BigDecimal(String.valueOf(item.getValue()));
-                }
-            }
+        // Prevent double-processing
+        if (Boolean.TRUE.equals(payment.getIssuccessfull())) {
+            log.warn("Callback already processed for CheckoutRequestID: {}", checkoutRequestId);
+            return;
         }
 
-        final String finalMpesaRef = mpesaRefTemp;
-        final String finalPhone = phoneTemp;
-        final BigDecimal finalAmount = amountTemp;
+        if (isSuccessful) {
+            String mpesaReceipt = null;
+            String phone = null;
+            BigDecimal amount = BigDecimal.ZERO;
 
-        triggerPaymentRepository.findAll().stream()
-                .filter(p -> !Boolean.TRUE.equals(p.getIssuccessfull()))
-                .filter(p -> finalPhone != null && p.getCustomerNumber().contains(finalPhone.substring(Math.max(0, finalPhone.length() - 9)))) // Match last 9 digits to be safer
-                .findFirst()
-                .ifPresent(p -> {
-                    p.setIssuccessfull(isSuccessful);
-                    triggerPaymentRepository.save(p);
-                    log.info("Payment {} marked issuccessfull={}", p.getIdxno(), isSuccessful);
-               
-                    if (isSuccessful && finalPhone != null) {
-                        try {
-                            var session = hotspotSessionService.activateSession(finalPhone, finalMpesaRef, finalAmount);
-                            p.setVoucherCode(session.getVoucherCode());
-                            session.setPaymentId(p.getIdxno());
-                            triggerPaymentRepository.save(p);
-                            log.info("Hotspot session activated — voucher: {}, phone: {}, ref: {}",
-                                    session.getVoucherCode(), finalPhone, finalMpesaRef);
-                        } catch (Exception e) {
-                            log.error("Failed to activate hotspot session: {}", e.getMessage(), e);
-                        }
+            if (stkCallback.getCallbackMetadata() != null) {
+                for (var item : stkCallback.getCallbackMetadata().getItem()) {
+                    log.info("  {} = {}", item.getName(), item.getValue());
+                    switch (item.getName()) {
+                        case "MpesaReceiptNumber" -> mpesaReceipt = String.valueOf(item.getValue());
+                        case "PhoneNumber"        -> phone = normalizePhone(String.valueOf(item.getValue()));
+                        case "Amount"             -> amount = new BigDecimal(String.valueOf(item.getValue()));
                     }
-                });
+                }
+            }
+
+            payment.setIssuccessfull(true);
+            payment.setMpesaReceipt(mpesaReceipt);
+            payment.setStatus("COMPLETED");
+            triggerPaymentRepository.save(payment);
+            log.info("Payment confirmed! Receipt: {}. Provisioning network access...", mpesaReceipt);
+
+            // Activate hotspot session tied to this payment
+            if (phone != null) {
+                try {
+                    var session = hotspotSessionService.activateSession(phone, mpesaReceipt, amount);
+                    payment.setVoucherCode(session.getVoucherCode());
+                    session.setPaymentId(payment.getIdxno());
+                    triggerPaymentRepository.save(payment);
+                    log.info("Hotspot session activated — voucher: {}, phone: {}, ref: {}",
+                            session.getVoucherCode(), phone, mpesaReceipt);
+                } catch (Exception e) {
+                    log.error("Failed to activate hotspot session: {}", e.getMessage(), e);
+                }
+            }
+        } else {
+            String desc = stkCallback.getResultDesc();
+            log.warn("Payment failed for CheckoutRequestID: {}. Reason: {}", checkoutRequestId, desc);
+            payment.setIssuccessfull(false);
+            payment.setStatus("FAILED: " + desc);
+            triggerPaymentRepository.save(payment);
+        }
     }
 
     public List<TriggerPaymentResponse> getPayments(String paymentmode, Boolean issuccessfull) {
