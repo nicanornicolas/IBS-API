@@ -1,8 +1,11 @@
 package com.ikonex.ibs_api.security.jwt;
 
 import java.io.IOException;
+import java.util.List;
 
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
@@ -45,11 +48,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter
             String username =
                     jwtUtil.extractUsername(token);
 
+            String role =
+                    jwtUtil.extractRole(token);
+
+            List<GrantedAuthority> authorities =
+                    List.of(new SimpleGrantedAuthority("ROLE_" + role));
+
             UsernamePasswordAuthenticationToken auth =
                     new UsernamePasswordAuthenticationToken(
                             username,
                             null,
-                            null);
+                            authorities);
 
             auth.setDetails(
                     new WebAuthenticationDetailsSource()
