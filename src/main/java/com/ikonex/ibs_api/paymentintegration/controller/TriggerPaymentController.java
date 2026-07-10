@@ -1,5 +1,3 @@
-
-/*
 package com.ikonex.ibs_api.paymentintegration.controller;
 
 import com.ikonex.ibs_api.common.audit.AuditModules;
@@ -34,7 +32,6 @@ public class TriggerPaymentController {
     private final TriggerPaymentService triggerPaymentService;
     private final AuditLogService auditLogService;
 
-  
     @Operation(summary = "Trigger M-Pesa STK Push payment for a package (no auth required)")
     @PostMapping("/trigger")
     public ResponseEntity<ApiResponse<TriggerPaymentResponse>> triggerPayment(
@@ -48,7 +45,7 @@ public class TriggerPaymentController {
                 AuditModules.Sub.PAYMENT_INITIATE,
                 AuditModules.Action.POST,
                 "STK Push triggered for customer number: " + request.getCustomerNumber(),
-                "/api/payments/trigger",
+                "/api/v1/payments/trigger",
                 true
         );
 
@@ -85,7 +82,7 @@ public class TriggerPaymentController {
                 AuditModules.Action.GET,
                 "Fetched payments — mode: " + paymentmode + ", successful: " + issuccessfull
                         + " (" + results.size() + " records)",
-                "/api/payments",
+                "/api/v1/payments",
                 true
         );
 
@@ -101,11 +98,10 @@ public class TriggerPaymentController {
         );
     }
 
-  
     @Operation(summary = "M-Pesa payment callback from Safaricom (no auth required)")
     @PostMapping("/mpesa/callback")
     public ResponseEntity<String> mpesaCallback(@RequestBody MpesaCallbackDto callbackDto) {
-        log.info("M-Pesa callback received");
+        log.info("M-Pesa callback received on /api/v1/payments/mpesa/callback");
         triggerPaymentService.handleCallback(callbackDto);
 
         auditLogService.log(
@@ -114,12 +110,9 @@ public class TriggerPaymentController {
                 AuditModules.Sub.PAYMENT_CALLBACK,
                 AuditModules.Action.POST,
                 "M-Pesa callback received from Safaricom",
-                "/api/payments/mpesa/callback",
+                "/api/v1/payments/mpesa/callback",
                 true
         );
-        return ResponseEntity.ok("OK");
+        return ResponseEntity.ok("{\"ResultCode\":0, \"ResultDesc\":\"Accepted\"}");
     }
 }
-
------wait kidogo: we will use this later: 21-03-2026
-*/

@@ -38,9 +38,19 @@ public class TriggerPayment {
     @Column(name = "voucher_code", length = 20)
     private String voucherCode;
 
+    @Column(name = "checkout_request_id", length = 100)
+    private String checkoutRequestId;
+
+    @Column(name = "mpesa_receipt", length = 100)
+    private String mpesaReceipt;
+
+    @Column(name = "status", length = 50)
+    private String status;
+
     @PrePersist
     public void prePersist() {
         if (datecreated == null) datecreated = LocalDateTime.now();
         if (issuccessfull == null) issuccessfull = false;
+        if (status == null) status = "PENDING";
     }
 }
