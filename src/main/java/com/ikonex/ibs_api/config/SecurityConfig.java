@@ -55,6 +55,7 @@ public class SecurityConfig {
                             "/api/v1/system/packages/active"
                     )
                     .permitAll()
+                    .requestMatchers("/api/v1/network/**").authenticated()
                     .anyRequest()
                     .authenticated()
             )
