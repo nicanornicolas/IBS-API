@@ -4,7 +4,8 @@ import com.ikonex.ibs_api.common.exception.ApiException;
 import com.ikonex.ibs_api.network.infrastructure.dto.*;
 import com.ikonex.ibs_api.network.infrastructure.entity.*;
 import com.ikonex.ibs_api.network.infrastructure.repository.*;
-import com.ikonex.ibs_api.networkdevice.client.MikrotikClient;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
 import com.ikonex.ibs_api.networkdevice.util.AesEncryptionUtil;
 import com.ikonex.ibs_api.networkdiscovery.entity.NetworkRouter;
 import com.ikonex.ibs_api.networkdiscovery.repository.NetworkRouterRepository;
@@ -25,7 +26,7 @@ public class InfrastructureServiceImpl implements InfrastructureService {
     private final RegionRepository regionRepository;
     private final LocationRepository locationRepository;
     private final StationRepository stationRepository;
-    private final MikrotikClient mikrotikClient;
+    private final MikrotikClientManager mikrotikClientManager;
     private final AesEncryptionUtil aesEncryptionUtil;
     private final NetworkRouterRepository networkRouterRepository;
 
@@ -136,23 +137,21 @@ public class InfrastructureServiceImpl implements InfrastructureService {
 
     @Override
     public RouterValidationResponse validateRouterConnectivity(RouterConnectionRequest request) {
-        try {
-            mikrotikClient.connect(request.getIpAddress(), request.getPort(), request.getUsername(), request.getPassword());
+        try (MikrotikConnection conn = mikrotikClientManager.openConnectionPlaintext(
+                request.getIpAddress(), request.getPort(), request.getUsername(), request.getPassword())) {
 
-            List<Map<String, String>> identityResult = mikrotikClient.executeCommand("/system/identity/print");
+            List<Map<String, String>> identityResult = conn.executeCommand("/system/identity/print");
             String identity = identityResult.isEmpty() ? "Unknown MikroTik" : identityResult.get(0).get("name");
 
-            List<Map<String, String>> resourceResult = mikrotikClient.executeCommand("/system/resource/print");
+            List<Map<String, String>> resourceResult = conn.executeCommand("/system/resource/print");
             if (resourceResult.isEmpty()) {
                 throw new ApiException("Authenticated successfully but failed to query system resources.", HttpStatus.BAD_GATEWAY);
             }
 
             Map<String, String> resources = resourceResult.get(0);
 
-            List<Map<String, String>> rbResult = mikrotikClient.executeCommand("/system/routerboard/print");
+            List<Map<String, String>> rbResult = conn.executeCommand("/system/routerboard/print");
             String serialNumber = rbResult.isEmpty() ? "N/A" : rbResult.get(0).get("serial-number");
-
-            mikrotikClient.disconnect();
 
             return RouterValidationResponse.builder()
                     .identity(identity)

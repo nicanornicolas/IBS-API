@@ -2,9 +2,9 @@ package com.ikonex.ibs_api.network.infrastructure.service;
 
 import com.ikonex.ibs_api.common.exception.ApiException;
 import com.ikonex.ibs_api.network.infrastructure.dto.SubscriberProvisioningRequest;
-import com.ikonex.ibs_api.networkdevice.client.MikrotikClient;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
 import com.ikonex.ibs_api.networkdiscovery.entity.NetworkRouter;
-import com.ikonex.ibs_api.networkdevice.util.AesEncryptionUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -21,8 +21,7 @@ import java.util.Map;
 public class ProvisioningServiceImpl implements ProvisioningService {
 
     private final CapacityService capacityService;
-    private final AesEncryptionUtil aesEncryptionUtil;
-    private final MikrotikClient mikrotikClient;
+    private final MikrotikClientManager mikrotikClientManager;
 
     @Override
     @Async
@@ -32,18 +31,16 @@ public class ProvisioningServiceImpl implements ProvisioningService {
         log.info("Provisioning target chosen for customer {}: Router [{} | {}]",
                 request.getPppoeUsername(), optimalRouter.getName(), optimalRouter.getIpAddress());
 
-        try {
-            String decryptedPassword = aesEncryptionUtil.decrypt(optimalRouter.getRouterPassword());
+        try (MikrotikConnection conn = mikrotikClientManager.openConnection(
+                optimalRouter.getIpAddress(), 8728, optimalRouter.getRouterUsername(), optimalRouter.getRouterPassword())) {
 
-            mikrotikClient.connect(optimalRouter.getIpAddress(), 8728, optimalRouter.getRouterUsername(), decryptedPassword);
-
-            List<Map<String, String>> existingSecret = mikrotikClient.executeCommand(
+            List<Map<String, String>> existingSecret = conn.executeCommand(
                     "/ppp/secret/print",
                     "?name=" + request.getPppoeUsername()
             );
 
             if (existingSecret.isEmpty()) {
-                mikrotikClient.executeCommand(
+                conn.executeCommand(
                         "/ppp/secret/add",
                         "=name=" + request.getPppoeUsername(),
                         "=password=" + request.getPppoePassword(),
@@ -54,8 +51,6 @@ public class ProvisioningServiceImpl implements ProvisioningService {
             } else {
                 log.warn("PPPoE secret for {} already present on router. Skipping live creation.", request.getPppoeUsername());
             }
-
-            mikrotikClient.disconnect();
 
         } catch (Exception e) {
             log.error("Zero-Touch Provisioning failed over API: {}", e.getMessage());
