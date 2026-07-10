@@ -1,8 +1,11 @@
+server:
+  port: 8381
+
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/ibsv1
-    username: postgres
-    password: pass@word1
+    url: jdbc:postgresql://localhost:5432/ibsdb
+    username: ibsuser
+    password: ibspass
 
 # application-dev.yml
 wireguard:
