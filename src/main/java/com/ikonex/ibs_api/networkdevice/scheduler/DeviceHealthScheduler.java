@@ -1,9 +1,9 @@
 package com.ikonex.ibs_api.networkdevice.scheduler;
 
+import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
+import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
 import com.ikonex.ibs_api.networkdevice.entity.NetworkDevice;
 import com.ikonex.ibs_api.networkdevice.repository.NetworkDeviceRepository;
-import com.ikonex.ibs_api.networkdevice.util.AesEncryptionUtil;
-import com.ikonex.ibs_api.networkdevice.client.MikrotikClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,8 +19,7 @@ import java.util.List;
 public class DeviceHealthScheduler {
 
     private final NetworkDeviceRepository deviceRepository;
-    private final AesEncryptionUtil aesEncryptionUtil;
-    private final MikrotikClient mikrotikClient;
+    private final MikrotikClientManager mikrotikClientManager;
     private final SessionRecoveryService sessionRecoveryService;
 
     @Scheduled(fixedDelay = 120_000) 
@@ -53,16 +52,12 @@ public class DeviceHealthScheduler {
     }
 
     
-    private boolean ping(NetworkDevice device)
-     {
-        try {
-            String password = aesEncryptionUtil.decrypt(device.getPassword());
-            mikrotikClient.connect(device.getIpAddress(), device.getPort(), device.getUsername(), password);
+    private boolean ping(NetworkDevice device) {
+        try (MikrotikConnection ignored = mikrotikClientManager.openConnection(
+                device.getIpAddress(), device.getPort(), device.getUsername(), device.getPassword())) {
             return true;
         } catch (Exception e) {
             return false;
-        } finally {
-            mikrotikClient.disconnect();
         }
     }
 }
