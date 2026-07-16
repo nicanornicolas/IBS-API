@@ -160,7 +160,7 @@ public class RouterOnboardingController {
     )
     @PostMapping("/{routerIdxno}/provision-service-plane")
     public ResponseEntity<ApiResponse<Void>> provisionServicePlane(
-            @PathVariable Long routerIdxno,
+            @PathVariable("routerIdxno") Long routerIdxno,
             @Valid @RequestBody ServicePlaneProvisioningRequest request) {
 
         servicePlaneOrchestrator.provisionAaaServicePlane(routerIdxno, request.getTargetLanInterface());
