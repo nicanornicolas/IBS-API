@@ -15,13 +15,21 @@ import java.util.Map;
 
 public class MikrotikConnection implements AutoCloseable {
 
-    private final Socket socket;
-    private final InputStream in;
-    private final OutputStream out;
+    private Socket socket;
+    private InputStream in;
+    private OutputStream out;
     private final String ipAddress;
+    private final int port;
+    private final int timeout;
 
     public MikrotikConnection(String ipAddress, int port, int timeout) throws IOException {
         this.ipAddress = ipAddress;
+        this.port = port;
+        this.timeout = timeout;
+        connect();
+    }
+
+    private void connect() throws IOException {
         this.socket = new Socket();
         this.socket.connect(new InetSocketAddress(ipAddress, port), timeout);
         this.socket.setSoTimeout(timeout);
@@ -30,6 +38,20 @@ public class MikrotikConnection implements AutoCloseable {
     }
 
     public void login(String username, String password) throws IOException {
+        try {
+            sendWord("/login");
+            sendWord("=name=" + username);
+            sendWord("=password=" + password);
+            sendWord("");
+            if (loginSucceeded(readResponse())) {
+                return;
+            }
+        } catch (IOException ignored) {
+        }
+
+        close();
+        connect();
+
         sendWord("/login");
         sendWord("");
         List<Map<String, String>> response = readResponse();
@@ -70,6 +92,20 @@ public class MikrotikConnection implements AutoCloseable {
                         + sentence.getOrDefault("=message", "Unknown fatal error"));
             }
         }
+    }
+
+    private boolean loginSucceeded(List<Map<String, String>> response) throws IOException {
+        for (Map<String, String> sentence : response) {
+            if ("!trap".equals(sentence.get("type"))) {
+                throw new IOException("Authentication failed for " + ipAddress + ": "
+                        + sentence.getOrDefault("=message", "Invalid credentials"));
+            }
+            if ("!fatal".equals(sentence.get("type"))) {
+                throw new IOException("Fatal error during login to " + ipAddress + ": "
+                        + sentence.getOrDefault("=message", "Unknown fatal error"));
+            }
+        }
+        return true;
     }
 
     public List<Map<String, String>> executeCommand(String command, String... params) throws IOException {
