@@ -67,7 +67,7 @@ public class HotspotSession {
     private Long sessionTimeout;
 
     @Column(name = "payment_id")
-    private Integer paymentId;
+    private java.util.UUID paymentId;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
@@ -76,9 +76,9 @@ public class HotspotSession {
     
     public Long getSessionTimeout() { return sessionTimeout; }
     public void setSessionTimeout(Long sessionTimeout) { this.sessionTimeout = sessionTimeout; }
-    
-    public Integer getPaymentId() { return paymentId; }
-    public void setPaymentId(Integer paymentId) { this.paymentId = paymentId; }
+    public java.util.UUID getPaymentId() { return paymentId; }
+
+    public void setPaymentId(java.util.UUID paymentId) { this.paymentId = paymentId; }
     public void setId(Long id) { this.id = id; }
     
     public NetworkDevice getDevice() { return device; }

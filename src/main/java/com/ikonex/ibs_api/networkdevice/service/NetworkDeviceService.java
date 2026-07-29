@@ -2,14 +2,18 @@ package com.ikonex.ibs_api.networkdevice.service;
 
 import com.ikonex.ibs_api.networkdevice.client.MikrotikClientManager;
 import com.ikonex.ibs_api.networkdevice.client.MikrotikConnection;
+import com.ikonex.ibs_api.common.exception.ApiException;
 import com.ikonex.ibs_api.networkdevice.dto.AddDeviceRequest;
 import com.ikonex.ibs_api.networkdevice.dto.DeviceResponse;
 import com.ikonex.ibs_api.networkdevice.dto.DeviceStatusResponse;
+import com.ikonex.ibs_api.networkdevice.dto.UpdateDeviceRequest;
 import com.ikonex.ibs_api.networkdevice.dto.WgPeerResponse;
 import com.ikonex.ibs_api.networkdevice.entity.NetworkDevice;
 import com.ikonex.ibs_api.networkdevice.repository.NetworkDeviceRepository;
 import com.ikonex.ibs_api.networkdevice.util.AesEncryptionUtil;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -134,7 +138,37 @@ public class NetworkDeviceService {
         return toResponse(saved);
     }
 
- 
+    @Transactional
+    public DeviceResponse updateDevice(UUID id, UpdateDeviceRequest request) {
+        NetworkDevice device = deviceRepository.findById(id)
+                .orElseThrow(() -> new ApiException("Device not found", HttpStatus.NOT_FOUND));
+
+        if (request.getName() != null) device.setName(request.getName());
+        if (request.getIpAddress() != null) device.setIpAddress(request.getIpAddress());
+        if (request.getPort() != null) device.setPort(request.getPort());
+        if (request.getUsername() != null) device.setUsername(request.getUsername());
+
+        if (request.getPassword() != null && !request.getPassword().trim().isEmpty()) {
+            try {
+                device.setPassword(aesEncryptionUtil.encrypt(request.getPassword()));
+            } catch (Exception e) {
+                throw new ApiException("Failed to encrypt password", HttpStatus.INTERNAL_SERVER_ERROR);
+            }
+        }
+
+        if (request.getSnmpCommunity() != null) device.setSnmpCommunity(request.getSnmpCommunity());
+        if (request.getSnmpVersion() != null) device.setSnmpVersion(request.getSnmpVersion());
+        if (request.getSite() != null) device.setSite(request.getSite());
+        if (request.getRegion() != null) device.setRegion(request.getRegion());
+        if (request.getLocation() != null) device.setLocation(request.getLocation());
+        if (request.getMaxSessions() != null) device.setMaxSessions(request.getMaxSessions());
+        if (request.getDescription() != null) device.setDescription(request.getDescription());
+
+        NetworkDevice updatedDevice = deviceRepository.save(device);
+        return toResponse(updatedDevice);
+    }
+
+
     public List<DeviceResponse> getAllDevices()
     {
         return deviceRepository.findAll().stream()

@@ -39,6 +39,22 @@ public class NetworkDeviceController {
         return ResponseFactory.created("Device added successfully", response);
     }
 
+    @Operation(summary = "Update a Network device", security = @SecurityRequirement(name = "bearerAuth"))
+    @PutMapping("/{id}")
+    public ResponseEntity<ApiResponse<DeviceResponse>> updateDevice(
+            @PathVariable UUID id,
+            @RequestBody UpdateDeviceRequest request) {
+
+        DeviceResponse response = deviceService.updateDevice(id, request);
+
+        auditLogService.log("anonymous", AuditModules.SYSTEM_SETUP,
+                "Update MikroTik Device", AuditModules.Action.PUT,
+                "Updated MikroTik device ID: " + id,
+                "/api/v1/network-devices/" + id, true);
+
+        return ResponseFactory.success("Device updated successfully", response);
+    }
+
     @Operation(summary = "Get all MikroTik devices", security = @SecurityRequirement(name = "bearerAuth"))
     @GetMapping
     public ResponseEntity<ApiResponse<List<DeviceResponse>>> getAllDevices() {
