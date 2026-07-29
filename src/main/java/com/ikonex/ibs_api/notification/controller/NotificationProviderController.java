@@ -8,7 +8,7 @@ import com.ikonex.ibs_api.notification.service.SmsSenderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,13 +17,11 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/notification-providers")
+@RequiredArgsConstructor
 public class NotificationProviderController {
 
-    @Autowired
-    private NotificationProviderService service;
-  
-    @Autowired
-    private SmsSenderService smsSenderService;
+    private final NotificationProviderService service;
+    private final SmsSenderService smsSenderService;
 
     @Operation(summary = "Create Notification Provider", security = @SecurityRequirement(name = "bearerAuth"))
     @PostMapping
@@ -91,9 +89,9 @@ public class NotificationProviderController {
     }
     
     @PostMapping("/test-sms")
-    public String testSms() 
+    public String testSms(@RequestParam String phoneNumber) 
     {
-    	smsSenderService.sendSms("+265999475698","IBS SMS Test");
+    	smsSenderService.sendSms(phoneNumber, "IBS SMS Test");
 
         return "SMS sent";
     }
