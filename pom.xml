@@ -147,6 +147,13 @@
 		    <groupId>org.springframework.boot</groupId>
 		    <artifactId>spring-boot-starter-webflux</artifactId>
 		</dependency>
+		
+		<!-- Apache PDFBox for PDF generation -->
+		<dependency>
+		    <groupId>org.apache.pdfbox</groupId>
+		    <artifactId>pdfbox</artifactId>
+		    <version>2.0.31</version>
+		</dependency>
 		<!-- BouncyCastle for MD4 (NT-Hash) support in FreeRADIUS password hashing -->
 		<dependency>
 		    <groupId>org.bouncycastle</groupId>
