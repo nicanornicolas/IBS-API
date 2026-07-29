@@ -48,8 +48,9 @@ public class SecurityConfig {
                             "/api/v1/auth/sysadminlogin",
                             "/api/v1/auth/sysadminlogin/verify",
 
-                            "/api/payments/mpesa/callback",
-                            "/api/v1/payments/mpesa/callback",
+                            "/api/payments/mpesa/callback",        // <--- LEGACY CALLBACK
+                            "/api/v1/payments/mpesa/callback",     // <--- UNIFIED CALLBACK (PERMIT ALL)
+                            "/api/v1/pppoe/payments/callback",    // <--- PPPOE CALLBACK
 
                             "/hotspot/**",
                             "/api/hotspot/**",
@@ -75,7 +76,13 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
 
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("*"));
+        // Restrict CORS to specific origins in production
+        // For development, allow localhost origins
+        config.setAllowedOriginPatterns(List.of(
+            "http://localhost:*",
+            "http://127.0.0.1:*",
+            "https://localhost:*"
+        ));
 
         config.setAllowedMethods(
                 List.of(
