@@ -3,6 +3,7 @@ package com.ikonex.ibs_api.paymentintegration.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "trigger_payments")
@@ -14,8 +15,10 @@ public class TriggerPayment {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "idxno")
     private Integer idxno;
+
+    @Column(name = "id")
+    private UUID id;
 
     @Column(name = "package_id")
     private Integer packageId;

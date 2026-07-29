@@ -109,7 +109,7 @@ public class TriggerPaymentService {
                 try {
                     var session = hotspotSessionService.activateSession(phone, mpesaReceipt, amount);
                     payment.setVoucherCode(session.getVoucherCode());
-                    session.setPaymentId(payment.getIdxno());
+                    session.setPaymentId(payment.getId());
                     triggerPaymentRepository.save(payment);
                     log.info("Hotspot session activated — voucher: {}, phone: {}, ref: {}",
                             session.getVoucherCode(), phone, mpesaReceipt);
@@ -137,7 +137,7 @@ public class TriggerPaymentService {
 
     private TriggerPaymentResponse toResponse(TriggerPayment payment, String packageName) {
         return TriggerPaymentResponse.builder()
-                .idxno(payment.getIdxno())
+                .id(payment.getId())
                 .packageId(payment.getPackageId().longValue())
                 .packageName(packageName)
                 .customerNumber(payment.getCustomerNumber())
