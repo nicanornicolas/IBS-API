@@ -3,9 +3,9 @@ server:
 
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/ibsdb
-    username: ibsuser
-    password: ibspass
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/ibsdb}
+    username: ${SPRING_DATASOURCE_USERNAME:ibsuser}
+    password: ${SPRING_DATASOURCE_PASSWORD:ibspass}
 
 # application-dev.yml
 wireguard:
@@ -23,3 +23,11 @@ wireguard:
 radius:
   nas:
     default-secret: IBS_AAA_Secure_Secret_2026!
+
+---
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://db:5432/ibsdb
